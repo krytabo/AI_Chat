@@ -18,7 +18,7 @@ const props = defineProps({
   // modelUrl: { type: String, default: '/Live2D/kei_basic_free/runtime/kei_basic_free.model3.json' }, //模型 JSON 路徑
   modelUrl: { type: String, default: '/Live2D/Kui/High_school_girl_Kui.model3.json' }, //模型 JSON 路徑
   // modelUrl: { type: String, default: '/Live2D/Lumi/Lumi.model3.json' }, //模型 JSON 路徑
-  coreScriptUrl: { type: String, default: '/Live2D/live2dcubismcore.min.js' }, //Cubism Core 腳本路徑
+  coreScriptUrl: { type: String, default: '/Live2D/pixiDisplay.min.js' }, //Cubism Core 腳本路徑
   enableInteraction: { type: Boolean, default: false }, //是否啟用滑鼠互動
   enableAutoMotion: { type: Boolean, default: false }, //是否自動播放動作
   autoMotionGroup: { type: String, default: 'Idle' } //自動動作群組名稱
@@ -88,11 +88,31 @@ const init = async () => {
       }
     }
 
-    //嘴形同步循環
-    app.ticker.add(() => {
-      if (model?.internalModel?.coreModel) {
-        const targetOpen = Math.min(1, props.audioLevel * 4.0); //放大音量映射到嘴巴張開值
-        model.internalModel.coreModel.setParameterValueById('ParamMouthOpenY', targetOpen); //設定嘴型參數
+    //嘴形同步 & 說話時頭部穩定
+    //使用 beforeModelUpdate 事件：在 breath/physics/pose 之後、coreModel.update() 之前觸發
+    //這樣才能正確覆蓋 breath 系統設定的頭部搖晃參數
+    let headLockWeight = 0; //頭部鎖定權重：0=自由搖擺 1=完全鎖定
+    model.internalModel.on('beforeModelUpdate', () => {
+      const coreModel = model.internalModel.coreModel;
+
+      //嘴型同步
+      const targetOpen = Math.min(1, props.audioLevel * 4.0); //放大音量映射到嘴巴張開值
+      coreModel.setParameterValueById('ParamMouthOpenY', targetOpen); //設定嘴型參數
+
+      //說話時鎖定頭部，停止後平滑恢復搖擺（眨眼不受影響）
+      const isSpeaking = props.audioLevel > 0.01;
+      if (isSpeaking) {
+        headLockWeight = Math.min(1, headLockWeight + 0.15); //快速鎖定（約 7 幀）
+      } else {
+        headLockWeight = Math.max(0, headLockWeight - 0.03); //緩慢釋放（約 33 幀）
+      }
+
+      if (headLockWeight > 0.001) {
+        //將頭部角度與身體擺動平滑歸零，weight 越大鎖定越強
+        coreModel.setParameterValueById('ParamAngleX', 0, headLockWeight);
+        coreModel.setParameterValueById('ParamAngleY', 0, headLockWeight);
+        coreModel.setParameterValueById('ParamAngleZ', 0, headLockWeight);
+        coreModel.setParameterValueById('ParamBodyAngleX', 0, headLockWeight);
       }
     });
 

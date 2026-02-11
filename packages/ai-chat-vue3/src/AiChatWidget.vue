@@ -4,7 +4,7 @@
     <!-- 懸浮按鈕 -->
     <button
       v-if="layout === 'floating'"
-      class="ai-chat-fab"
+      :class="['ai-chat-fab', { 'ai-chat-fab--idle': fabBounce && !isOpen && !isDragging }]"
       :style="fabStyle"
       type="button"
       @pointerdown="onPointerDown"
@@ -322,18 +322,19 @@ const props = defineProps({
   mergeAgentResponses: { type: Boolean, default: true },//是否合併 AI 的連續回覆 (串流模式)
   maxRecordSeconds: { type: Number, default: 60 },  //最大錄音秒數 (手動模式)
   layout: { type: String, default: "floating" }, //版面配置：'floating' (懸浮球) 或 'fullscreen' (全螢幕)
+  fabBounce: { type: Boolean, default: true }, //懸浮按鈕是否啟用上下抖動動畫
   photo: { type: Boolean, default: false },  //是否顯示上傳圖片按鈕
   vadEnergyThreshold: { type: Number, default: 10 },  //VAD 音量門檻 (目前主要由後端控制)
   showClearHistory: { type: Boolean, default: true },  //是否顯示清空歷史紀錄按鈕
   enableHistoryStorage: { type: Boolean, default: true }, //是否啟用 IndexedDB 歷史紀錄儲存
   initialPosition: { type: Object, default: { bottom: 200, right: 1 } }, // 初始位置設定 (e.g. { bottom: 24, right: 24 } 或 { top: 100, left: 0 })
-    autoReconnect: { type: Boolean, default: true }, // 是否啟用斷線自動重連 (僅在面板開啟時)
-    maxReconnectAttempts: { type: Number, default: 10 }, // 最大重連嘗試次數
-    reconnectInterval: { type: Number, default: 3000 }, // 重連間隔 (毫秒)
-    sessionTimeout: { type: Number, default: 600 }, // 最大會話時間 (秒，預設10分鐘)
-    idleTimeout: { type: Number, default: 60 }, // 最大閒置時間 (秒，預設1分鐘)
-    welcomeMessage: { type: String, default: "👋 您好！我是億集科技的 AI 智能管家\n專門為您解答各項服務疑問。您可以透過以下方式與我互動：\n\n⌨️ 文字對話：\n在下方輸入框直接提問。\n\n🎙️ 語音發送：\n點擊麥克風圖示，發送錄製語音。\n\n📞 即時對談：\n點擊「開始通話」，進入真人般的雙向語音互動。\n\n您可以試著問我：「請介紹公司」或點擊下方快選按鈕。請問今天有什麼我可以幫您的嗎？😊" },
-    quickQuestions: {
+  autoReconnect: { type: Boolean, default: true }, // 是否啟用斷線自動重連 (僅在面板開啟時)
+  maxReconnectAttempts: { type: Number, default: 10 }, // 最大重連嘗試次數
+  reconnectInterval: { type: Number, default: 3000 }, // 重連間隔 (毫秒)
+  sessionTimeout: { type: Number, default: 600 }, // 最大會話時間 (秒，預設10分鐘)
+  idleTimeout: { type: Number, default: 60 }, // 最大閒置時間 (秒，預設1分鐘)
+  welcomeMessage: { type: String, default: "👋 您好！我是億集科技的 AI 智能管家\n專門為您解答各項服務疑問。您可以透過以下方式與我互動：\n\n⌨️ 文字對話：\n在下方輸入框直接提問。\n\n🎙️ 語音發送：\n點擊麥克風圖示，發送錄製語音。\n\n📞 即時對談：\n點擊「開始通話」，進入真人般的雙向語音互動。\n\n您可以試著問我：「請介紹公司」或點擊下方快選按鈕。請問今天有什麼我可以幫您的嗎？😊" },
+  quickQuestions: {
       type: Array,    default: () => [
       {
         category: "公司資訊",
@@ -423,6 +424,7 @@ let isAgentSpeaking = false; //後端 AI 是否正在說話 (或尚未發送 tex
 let lastSentText = ""; //上一次發送的文字 (用於去重)
 let lastSentTime = 0; //上一次發送的時間 (用於去重)
 let reconnectCount = 0; // 當前已嘗試重連次數
+let hasConnectedBefore = false; // 是否已經連線過（用於區分首次連線與手動重開）
 let reconnectTimer = null; // 重連計時器
 
 // Session & Idle Management
@@ -1100,12 +1102,7 @@ const handleSessionCreated = (payload) => {
   loading.value = false;
   // 排隊完成，執行正常的連線初始化
   startSessionTimers();
-  if (props.welcomeMessage) {
-    pushMessage({
-      role: 'ai', type: 'text', content: props.welcomeMessage,
-      quickReplies: props.quickQuestionMode === 2 ? props.quickQuestions : []
-    });
-  }
+  //歡迎訊息已在 onMounted 中推送，此處不重複發送
 };
 const handleDisconnected = (event) => {
   uiState.value = "DISCONNECTED";
@@ -1145,8 +1142,11 @@ const handleConnected = () => {
   isIdleExpired.value = false;
   startSessionTimers(); // 開始倒數與閒置偵測
 
-  // 若為重連成功，且有設定歡迎訊息，則再次發送引導
-  if (isReconnect && props.welcomeMessage) {
+  //手動重開面板時發送歡迎訊息（排除首次連線與自動重連）
+  //首次連線：歡迎訊息已在 onMounted 中推送
+  //自動重連：對話還在，不需要再推送
+  const isAutoReconnect = reconnectCount > 0;
+  if (hasConnectedBefore && !isAutoReconnect && props.welcomeMessage) {
     pushMessage({
       role: 'ai',
       type: 'text',
@@ -1154,6 +1154,7 @@ const handleConnected = () => {
       quickReplies: props.quickQuestionMode === 2 ? props.quickQuestions : []
     });
   }
+  hasConnectedBefore = true;
 
   // 連線成功，重置重連計數
   reconnectCount = 0;
@@ -1406,6 +1407,12 @@ watch(isOpen, async (open) => {
     await nextTick();
     await scrollToBottom();
   } else {
+    //關閉面板時：立即停止音訊播放 → 清理佇列 → 斷線
+    stopAllPlayback();
+    pendingAudioBuffers = [];
+    messageAudioQueue = [];
+    streamingMessageId = null;
+    isAgentSpeaking = false;
     client.disconnect();
   }
 });
@@ -1580,8 +1587,9 @@ onUnmounted(() => {
 
   .ai-chat-fab {
     position: fixed;
-    width: 56px;
-    height: 56px;
+    min-width: 56px;
+    min-height: 56px;
+    padding: 16px 0;
     border: none;
     border-radius: 999px;
     background: #0f172a;
@@ -1593,6 +1601,15 @@ onUnmounted(() => {
     cursor: pointer;
     pointer-events: auto;
     outline: none;
+  }
+
+  .ai-chat-fab--idle {
+    animation: ai-chat-bounce 2s ease-in-out infinite;
+  }
+
+  @keyframes ai-chat-bounce {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-6px); }
   }
 
   .ai-chat-panel {

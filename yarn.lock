@@ -439,7 +439,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@krystalnaroo/ai-chat-core@npm:^0.1.1, @krystalnaroo/ai-chat-core@npm:^0.1.2, @krystalnaroo/ai-chat-core@workspace:packages/shared":
+"@krystalnaroo/ai-chat-core@npm:^0.1.1, @krystalnaroo/ai-chat-core@npm:^0.1.3, @krystalnaroo/ai-chat-core@workspace:packages/shared":
   version: 0.0.0-use.local
   resolution: "@krystalnaroo/ai-chat-core@workspace:packages/shared"
   languageName: unknown
@@ -476,7 +476,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@krystalnaroo/ai-chat-vue3@workspace:packages/ai-chat-vue3"
   dependencies:
-    "@krystalnaroo/ai-chat-core": "npm:^0.1.2"
+    "@krystalnaroo/ai-chat-core": "npm:^0.1.3"
     live2d-render: "npm:^0.0.6"
     lucide-vue-next: "npm:^0.562.0"
     pixi-live2d-display: "npm:0.4.0"

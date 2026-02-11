@@ -28,7 +28,7 @@ AI Chat SDK 是一個可長期維護、framework-agnostic 的前端 SDK，提供
 ## 目前已完成
 
 - **UI 互動**：
-  - 右下角浮動圓形按鈕，可拖曳、四邊磁吸
+  - 右下角浮動圓形按鈕，可拖曳、四邊磁吸，支援上下抖動動畫（可透過 `fabBounce` 開關）
   - 點擊開啟面板或開新頁
   - 新訊息自動捲到底
   - 不依賴 Tailwind，內建 SCSS
@@ -43,6 +43,11 @@ AI Chat SDK 是一個可長期維護、framework-agnostic 的前端 SDK，提供
   - TTS 二進位播放與自動排隊
   - 智慧連續播放：支援串流音訊不中斷播放
   - 自動播放限制提示（需使用者互動啟用）
+  - 關閉面板時即時中斷音訊播放與 WebSocket 連線
+- **Live2D 虛擬角色**：
+  - 即時嘴型同步（依音量驅動 `ParamMouthOpenY`）
+  - 說話時頭部自動穩定（鎖定 `ParamAngleX/Y/Z`、`ParamBodyAngleX`），停止後平滑恢復搖擺
+  - 眨眼動畫不受說話狀態影響，始終保持自然眨眼
 
 ---
 
@@ -131,6 +136,73 @@ AI Chat SDK 是一個可長期維護、framework-agnostic 的前端 SDK，提供
 - 支援 URL (`/static/...`) 與 Base64 Data URI (`data:image/...`)。
 - 圖片點擊後會觸發 Lightbox 顯示，相關邏輯完全內建於 Vue 元件中，不依賴外部套件。
 
+### 5. 面板開關與連線生命週期
+
+#### 關閉面板
+
+當使用者點擊關閉面板時，系統會依序執行以下清理：
+
+1. **`stopAllPlayback()`**：立即停止 `AudioProcessor` 中所有正在播放的音源，並將所有訊息的 `isAudioPlaying` 設為 `false`。
+2. **清空音訊佇列**：重置 `pendingAudioBuffers`、`messageAudioQueue`、`streamingMessageId`，避免殘留音訊包在重新開啟後被播放。
+3. **重置 AI 狀態**：將 `isAgentSpeaking` 設為 `false`（面板已關閉，回合視為結束）。
+4. **`client.disconnect()`**：最後才斷開 WebSocket 連線。
+
+> **注意**：關閉面板時 `messages` 陣列**不會被清空**，歷史對話會保留。
+
+#### 歡迎訊息發送邏輯
+
+歡迎訊息透過 `hasConnectedBefore` 旗標與 `reconnectCount` 區分三種情境，確保不重複發送：
+
+| 情境 | 由誰推送 | 說明 |
+| :--- | :--- | :--- |
+| **首次載入** | `onMounted` | 元件掛載時推送，面板開啟前就準備好。 |
+| **關閉後重新開啟** | `handleConnected` | `hasConnectedBefore=true` 且 `reconnectCount=0` → 推送。 |
+| **自動重連（斷線恢復）** | 不推送 | `reconnectCount > 0` → 跳過，對話還在不需重複。 |
+| **排隊完成 `session_created`** | 不推送 | 避免與上述來源重複。 |
+
+```javascript
+// AiChatWidget.vue — watch(isOpen)
+watch(isOpen, async (open) => {
+  if (open) {
+    client.connect();
+  } else {
+    stopAllPlayback();
+    pendingAudioBuffers = [];
+    messageAudioQueue = [];
+    streamingMessageId = null;
+    isAgentSpeaking = false;
+    client.disconnect();
+  }
+});
+
+// AiChatWidget.vue — handleConnected()
+const isAutoReconnect = reconnectCount > 0;
+if (hasConnectedBefore && !isAutoReconnect && props.welcomeMessage) {
+  pushMessage({ role: 'ai', type: 'text', content: props.welcomeMessage, ... });
+}
+hasConnectedBefore = true;
+```
+
+### 6. Live2D 說話時頭部穩定機制
+
+**問題**：Cubism SDK 內建的 `breath`（呼吸）系統會自動對頭部角度參數做正弦波擺動，導致角色頭部持續搖晃。在 AI 說話時這會分散注意力。
+
+**解法**：使用 `beforeModelUpdate` 事件，在 breath 系統設定完參數之後、`coreModel.update()` 計算頂點之前，將頭部參數平滑鎖定到中心。
+
+- **鎖定參數**：`ParamAngleX`、`ParamAngleY`、`ParamAngleZ`（頭部三軸旋轉）、`ParamBodyAngleX`（身體搖擺）
+- **不影響**：`EyeBlink`（眨眼）為獨立系統，不受干涉
+- **平滑過渡**：使用 `headLockWeight` 權重漸變，說話時快速鎖定（~0.12s），停止後緩慢釋放（~0.55s）
+
+```
+更新管線時序：
+  Motion → Eye Blink → Breath (設定頭部搖擺值)
+  → Physics → Pose
+  → beforeModelUpdate (覆蓋頭部參數為 0)
+  → coreModel.update() (用覆蓋後的值計算頂點)
+```
+
+> **注意**：不可使用 `app.ticker.add()` 來覆蓋頭部參數，因為 pixi-live2d-display 的模型更新發生在 `_render` 階段，ticker 設定的值會被 breath 系統覆蓋。必須使用 `model.internalModel.on('beforeModelUpdate')` 才能在正確的時機介入。
+
 ---
 
 ## 安裝與使用
@@ -196,6 +268,7 @@ import { AiChatWidget } from "@krystalnaroo/ai-chat-vue3";
 | `imageBaseUrl` | String | ... | 圖片前綴 URL。 |
 | `mergeAgentResponses` | Boolean | `true` | 是否開啟串流合併模式。 |
 | `maxRecordSeconds` | Number | `60` | 錄音上限秒數。 |
+| `fabBounce` | Boolean | `true` | 懸浮按鈕是否啟用上下抖動動畫。 |
 
 ### 元件 Slots
 
