@@ -1,0 +1,31 @@
+{
+	"Version": 3,
+	"FileReferences": {
+		"Moc": "High_school_girl_Kui.moc3",
+		"Textures": [
+			"High_school_girl_Kui.4096/texture_00.png",
+			"High_school_girl_Kui.4096/texture_01.png",
+			"High_school_girl_Kui.4096/texture_02.png",
+			"High_school_girl_Kui.4096/texture_03.png"
+		],
+		"Physics": "High_school_girl_Kui.physics3.json",
+		"DisplayInfo": "High_school_girl_Kui.cdi3.json"
+	},
+	"Groups": [
+		{
+			"Target": "Parameter",
+			"Name": "EyeBlink",
+			"Ids": [
+				"ParamEyeROpen",
+				"ParamEyeLOpen"
+			]
+		},
+		{
+			"Target": "Parameter",
+			"Name": "LipSync",
+			"Ids": [
+				"ParamMouthOpenY"
+			]
+		}
+	]
+}

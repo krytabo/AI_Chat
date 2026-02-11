@@ -1,0 +1,34 @@
+{
+  "name": "@krystalnaroo/ai-chat-vue3",
+  "version": "0.1.16",
+  "description": "Vue 3 UI widget for AI Chat.",
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "bin": {
+    "ai-chat-vue3-copy-live2d": "scripts/copy-live2d-assets.cjs"
+  },
+  "files": [
+    "src",
+    "public",
+    "scripts"
+  ],
+  "peerDependencies": {
+    "vue": "^3.0.0"
+  },
+  "dependencies": {
+    "@krystalnaroo/ai-chat-core": "^0.1.3",
+    "live2d-render": "^0.0.6",
+    "lucide-vue-next": "^0.562.0",
+    "pixi-live2d-display": "0.4.0",
+    "pixi.js": "6.5.10"
+  },
+  "scripts": {
+    "postinstall": "node scripts/copy-live2d-assets.cjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

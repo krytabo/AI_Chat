@@ -1,0 +1,23 @@
+{
+  "name": "@krystalnaroo/ai-chat-vue2",
+  "version": "0.1.2",
+  "description": "Vue 2 UI widget for AI Chat.",
+  "main": "dist/ai-chat-vue2.umd.js",
+  "module": "dist/ai-chat-vue2.es.js",
+  "exports": {
+    ".": {
+      "import": "./dist/ai-chat-vue2.es.js",
+      "require": "./dist/ai-chat-vue2.umd.js"
+    },
+    "./style.css": "./dist/style.css"
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@krystalnaroo/ai-chat-core": "^0.1.1"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

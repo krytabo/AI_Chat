@@ -1,0 +1,47 @@
+# Node modules
+node_modules/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Build outputs
+dist/
+dist-ssr/
+coverage/
+*.tsbuildinfo
+chat/
+
+# Local env files
+#.env.*
+#!.env.example
+*.local
+
+# Mac system files
+.DS_Store
+
+# Cypress
+cypress/screenshots/
+cypress/videos/
+
+# IDE/Editor configs
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Vite timestamp modules (auto-generated)
+vite.config.js.timestamp-*.mjs
+
+# Optional: auto-generated metadata files
+*.cache
+*.tgz

@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Voice Agent Monitor</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --bg-color: #121212;
+            --header-color: #1f1f1f;
+            --accent-color: #007acc;
+            --text-color: #e0e0e0;
+            
+            --user-bg: #1e3a1e; --user-border: #4caf50;
+            --bot-bg: #1a2a3a; --bot-border: #2196f3;
+            --tool-bg: #332b00; --tool-border: #ff9800;
+            
+            /* Enhanced Tool Style */
+            --bot-tool-bg: #2d1b2e;
+            --bot-tool-border: #e040fb;
+            --bot-tool-glow: 0 0 15px rgba(224, 64, 251, 0.25);
+
+            /* Wake Word Style */
+            --wake-bg: #1a2733;
+            --wake-border: #00bcd4;
+            --wake-glow: 0 0 12px rgba(0, 188, 212, 0.3);
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            margin: 0; padding: 0;
+            background-color: var(--bg-color); color: var(--text-color);
+            display: flex; flex-direction: column; height: 100vh;
+        }
+
+        header {
+            background-color: var(--header-color); padding: 12px 25px;
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 1px solid #333; z-index: 10;
+        }
+
+        #status-pill {
+            display: flex; align-items: center; gap: 8px;
+            font-size: 0.85rem; padding: 4px 12px;
+            border-radius: 20px; background: #2a2a2a;
+        }
+
+        #status-dot { width: 8px; height: 8px; border-radius: 50%; background-color: gray; }
+        .live #status-dot { background-color: #4caf50; box-shadow: 0 0 8px #4caf50; }
+
+        #log-container {
+            flex: 1; overflow-y: auto; padding: 25px;
+            display: flex; flex-direction: column; gap: 20px;
+            scroll-behavior: smooth;
+        }
+
+        .message {
+            display: flex; gap: 15px; padding: 15px 20px; border-radius: 12px;
+            max-width: 85%; position: relative;
+            border-left: 5px solid transparent;
+            animation: slideUp 0.3s ease-out;
+            line-height: 1.6;
+            transition: all 0.3s ease;
+        }
+
+        .message.stt, .message.text { align-self: flex-end; background-color: var(--user-bg); border-left-color: var(--user-border); }
+        .message.llm { align-self: flex-start; background-color: var(--bot-bg); border-left-color: var(--bot-border); }
+        
+        .input-source-badge {
+            display: inline-flex; align-items: center; gap: 4px;
+            font-size: 0.65rem; padding: 1px 6px; border-radius: 3px;
+            font-weight: bold; text-transform: uppercase; margin-bottom: 5px;
+        }
+        .source-voice { background: #4caf50; color: #000; }
+        .source-text { background: #8bc34a; color: #000; }
+        
+        .message.wake {
+            align-self: flex-end; 
+            background-color: var(--wake-bg); 
+            border: 1px solid rgba(0, 188, 212, 0.3);
+            border-left: 5px solid var(--wake-border);
+            box-shadow: var(--wake-glow);
+        }
+
+        .message.tool {
+            align-self: center; background-color: var(--tool-bg);
+            border: 1px dashed var(--tool-border); border-left: none;
+            width: 90%; font-size: 0.95rem; margin: 10px 0;
+        }
+
+        .message.llm-tool-enhanced {
+            align-self: flex-start;
+            background-color: var(--bot-tool-bg) !important;
+            border-left-color: var(--bot-tool-border) !important;
+            box-shadow: var(--bot-tool-glow);
+            border: 1px solid rgba(224, 64, 251, 0.3);
+        }
+
+        .icon { font-size: 1.2rem; width: 30px; text-align: center; display: flex; align-items: center; justify-content: center; }
+        .stt .icon { color: var(--user-border); }
+        .llm .icon { color: var(--bot-border); }
+        .tool .icon { color: var(--tool-border); }
+        .llm-tool-enhanced .icon { color: var(--bot-tool-border); }
+
+        .time { position: absolute; bottom: -20px; right: 10px; font-size: 0.7rem; color: #555; }
+        .tool-label { display: block; font-weight: bold; color: var(--tool-border); margin-bottom: 8px; font-size: 0.8rem; text-transform: uppercase; }
+        
+        .tool-badge {
+            display: inline-flex; align-items: center; gap: 4px;
+            font-size: 0.75rem; background: var(--bot-tool-border); color: #000; 
+            padding: 2px 8px; border-radius: 4px; font-weight: bold;
+            margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;
+        }
+
+        .wake-badge {
+            display: inline-flex; align-items: center; gap: 4px;
+            font-size: 0.75rem; background: var(--wake-border); color: #000; 
+            padding: 2px 8px; border-radius: 4px; font-weight: bold;
+            margin-bottom: 8px; text-transform: uppercase;
+        }
+
+        #wake-toast {
+            position: fixed; top: 80px; left: 50%; transform: translateX(-50%);
+            background: rgba(76, 175, 80, 0.95); color: white;
+            padding: 12px 30px; border-radius: 30px;
+            font-size: 1.1rem; font-weight: bold;
+            display: flex; align-items: center; gap: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            opacity: 0; pointer-events: none; transition: opacity 0.3s;
+            z-index: 100; backdrop-filter: blur(5px);
+        }
+        #wake-toast.show { opacity: 1; transform: translateX(-50%) translateY(10px); }
+
+        @keyframes slideUp { from { opacity: 0; transform: translateY(15px); } to { opacity: 1; transform: translateY(0); } }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 10px; }
+
+        /* Input Bar Style */
+        #input-bar {
+            background: #1f1f1f;
+            padding: 15px 25px;
+            display: flex;
+            gap: 10px;
+            border-top: 1px solid #333;
+        }
+        #text-input {
+            flex: 1;
+            background: #2a2a2a;
+            border: 1px solid #444;
+            color: white;
+            padding: 10px 15px;
+            border-radius: 8px;
+            outline: none;
+        }
+        #text-input:focus { border-color: var(--accent-color); }
+        #send-btn {
+            background: var(--accent-color);
+            color: white;
+            border: none;
+            padding: 0 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: opacity 0.2s;
+        }
+        #send-btn:hover { opacity: 0.9; }
+    </style>
+</head>
+<body>
+<header>
+    <div style="display:flex; align-items:center; gap:10px">
+        <i class="fas fa-terminal" style="color:var(--accent-color)"></i>
+        <strong>VOICE AGENT MONITOR</strong>
+    </div>
+    <div id="status-pill">
+        <span id="status-dot"></span>
+        <span id="status-text">DISCONNECTED</span>
+    </div>
+    <div style="display:flex; align-items:center; gap:10px; margin-left: auto;">
+        <label style="font-size: 0.75rem; color: #888; cursor: pointer; display: flex; align-items: center; gap: 5px; background: #2a2a2a; padding: 4px 10px; border-radius: 15px;">
+            <input type="checkbox" id="master-mode" style="cursor:pointer"> 
+            <span>Master Mode</span>
+        </label>
+        <button id="mic-btn" onclick="toggleMic()" style="padding: 5px 15px; border-radius: 20px; border: none; background: #333; color: white; cursor: pointer; display: flex; align-items: center; gap: 8px;">
+            <i class="fas fa-microphone-slash"></i>
+            <span>Mic Off</span>
+        </button>
+    </div>
+</header>
+<div id="wake-toast"><i class="fas fa-wave-square"></i> 喚醒成功! (Wake Word Detected)</div>
+<div id="log-container"></div>
+<div id="input-bar">
+    <input type="text" id="text-input" placeholder="輸入文字直接對話..." onkeydown="if(event.key==='Enter') sendText()">
+    <button id="send-btn" onclick="sendText()"><i class="fas fa-paper-plane"></i></button>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/opencc-js@1.0.5/dist/umd/full.js"></script>
+<script>
+    // Initialize OpenCC Converter (Simplified to Traditional Taiwan Standard)
+    // Used 'tw' instead of 'twp' to avoid over-aggressive phrase replacement (e.g. 社區 -> 社群)
+    const converter = OpenCC.Converter({ from: 'cn', to: 'tw' });
+
+    // Tool Name Mapping
+    const TOOL_CN_NAMES = {
+        "query_knowledge_base": "查詢資料庫",
+        "control_do": "控制設備開關",
+        "set_timer": "設定計時器",
+        "get_io_status": "檢查設備狀態",
+        "get_device_info": "獲取裝置資訊",
+        "get_logic_events": "查詢自動化規則",
+        "create_automation_rule": "建立自動化",
+        "delete_logic_event": "刪除自動化",
+        "toggle_logic_event": "切換自動化開關",
+        "update_logic_event": "更新自動化",
+        "get_edge_rules": "查詢邊緣規則",
+        "set_edge_rules": "設定邊緣規則",
+        "get_timers": "查詢現有計時器",
+        "reboot_device": "重啟裝置"
+    };
+
+    const WS_URL = `ws://${window.location.hostname}:8000/ws/monitor`;
+    const AUDIO_WS_URL = `ws://${window.location.hostname}:8000/ws/audio`;
+    const logContainer = document.getElementById('log-container');
+    const statusText = document.getElementById('status-text');
+    const micBtn = document.getElementById('mic-btn');
+    const wakeToast = document.getElementById('wake-toast');
+    
+    let ws = null;
+    let audioWs = null;
+    let input = null;
+    let processor = null;
+    let isMicOn = false;
+    let lastMsg = { el: null, source: null, time: 0 };
+    
+    let mySessionId = null;
+    let toolUsageTime = 0;
+
+    // TTS State
+    let ttsBuffer = [];
+    let isReceivingTTS = false;
+    let nextPlayTime = 0;
+    
+    // Global Audio Context (Singleton)
+    const globalAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    // [Fix] Autoplay Policy: Try to resume AudioContext on any interaction
+    document.body.addEventListener('click', async () => {
+        if (globalAudioCtx.state === 'suspended') {
+            await globalAudioCtx.resume();
+            console.log("Audio Context Resumed.");
+        }
+    }, { once: true });
+
+    function showWakeToast() {
+        wakeToast.classList.add('show');
+        setTimeout(() => wakeToast.classList.remove('show'), 3000);
+    }
+
+    function connect() {
+        ws = new WebSocket(WS_URL);
+        ws.onopen = () => {
+            document.body.classList.add('live');
+            statusText.textContent = "LIVE";
+            addLog("sys", "System online and monitoring...");
+        };
+        ws.onclose = () => {
+            document.body.classList.remove('live');
+            statusText.textContent = "RECONNECTING...";
+            setTimeout(connect, 3000);
+        };
+        ws.onmessage = (e) => {
+            try {
+                const data = JSON.parse(e.data);
+                if (data.type === "monitor_update") handleUpdate(data);
+            } catch (err) {}
+        };
+    }
+
+    async function toggleMic() {
+        if (isMicOn) {
+            stopMic();
+        } else {
+            await ensureAudioWs();
+            await startMic();
+        }
+    }
+
+    async function ensureAudioWs() {
+        if (audioWs && audioWs.readyState === WebSocket.OPEN) return;
+
+        return new Promise((resolve, reject) => {
+            addLog("sys", "Connecting to Audio Service...");
+            audioWs = new WebSocket(AUDIO_WS_URL);
+            audioWs.binaryType = 'arraybuffer';
+
+            audioWs.onopen = () => {
+                addLog("sys", "Audio Service Connected.");
+                resolve();
+            };
+
+            audioWs.onclose = () => {
+                addLog("sys", "Audio Service Disconnected.");
+                isMicOn = false;
+                updateMicUI();
+            };
+
+            audioWs.onmessage = async (event) => {
+                // Case 1: Binary Message (TTS Audio Segment)
+                if (event.data instanceof ArrayBuffer) {
+                    try {
+                        globalAudioCtx.decodeAudioData(event.data, (decodedBuffer) => {
+                            scheduleAudio(decodedBuffer);
+                        }, (e) => {
+                            addLog("sys", `TTS Decode Error: ${e.message}`);
+                        });
+                    } catch (err) {}
+                    return;
+                }
+
+                // Case 2: String Message (JSON or Control)
+                if (typeof event.data === 'string') {
+                    try {
+                        const msg = JSON.parse(event.data);
+                        if (msg.type === 'tts_stop') {
+                            stopTTS();
+                        } else if (msg.type === 'state_update' && msg.data?.state === 'AWAKE') {
+                            showWakeToast();
+                        } else if (msg.type === 'session_config') {
+                            mySessionId = msg.session_id;
+                            addLog("sys", `Session Active: ${mySessionId.substring(0,8)}`);
+                        } else if (msg.type === 'final_text') {
+                            // Directly show messages for my own session arriving on audio channel
+                            handleUpdate({
+                                session_id: mySessionId,
+                                source: msg.source,
+                                text: msg.text,
+                                timestamp: null
+                            });
+                        }
+                    } catch (e) {}
+                }
+            };
+            
+            audioWs.onerror = (err) => {
+                addLog("sys", "Connection Error.");
+                reject(err);
+            };
+        });
+    }
+
+    async function startMic() {
+        try {
+            if (globalAudioCtx.state === 'suspended') await globalAudioCtx.resume();
+
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            input = globalAudioCtx.createMediaStreamSource(stream);
+            processor = globalAudioCtx.createScriptProcessor(4096, 1, 1);
+            input.connect(processor);
+            processor.connect(globalAudioCtx.destination);
+
+            processor.onaudioprocess = (e) => {
+                if (audioWs && audioWs.readyState === WebSocket.OPEN) {
+                    const inputData = e.inputBuffer.getChannelData(0);
+                    const downsampled = downsampleBuffer(inputData, globalAudioCtx.sampleRate, 16000);
+                    audioWs.send(floatTo16BitPCM(downsampled));
+                }
+            };
+
+            isMicOn = true;
+            updateMicUI();
+        } catch (err) {
+            addLog("sys", `Microphone Access Denied: ${err.message}`);
+            stopMic();
+        }
+    }
+
+    function stopMic() {
+        if (processor) { processor.disconnect(); processor = null; }
+        if (input) { 
+            input.mediaStream.getTracks().forEach(t => t.stop());
+            input.disconnect(); 
+            input = null; 
+        }
+        isMicOn = false;
+        updateMicUI();
+    }
+
+    function updateMicUI() {
+        if (isMicOn) {
+            micBtn.style.background = "#d32f2f";
+            micBtn.innerHTML = '<i class="fas fa-microphone"></i> <span>Mic ON</span>';
+        } else {
+            micBtn.style.background = "#333";
+            micBtn.innerHTML = '<i class="fas fa-microphone-slash"></i> <span>Mic Off</span>';
+        }
+    }
+
+    async function sendText() {
+        const inputEl = document.getElementById('text-input');
+        const text = inputEl.value.trim();
+        if (!text) return;
+
+        // [Interruption] Stop TTS immediately when user types
+        stopTTS();
+
+        try {
+            await ensureAudioWs();
+            
+            const msg = {
+                type: "text_input",
+                text: text,
+                session_id: mySessionId
+            };
+            audioWs.send(JSON.stringify(msg));
+            inputEl.value = '';
+        } catch (err) {
+            addLog("sys", "無法傳送訊息，請檢查後端連線。");
+        }
+    }
+
+    function scheduleAudio(buffer) {
+        const now = globalAudioCtx.currentTime;
+        // If nextPlayTime is in the past (buffer underrun), reset it to now
+        // Adding a tiny offset (0.01s) helps avoid "start in past" glitches
+        if (nextPlayTime < now) {
+            nextPlayTime = now + 0.01;
+        }
+        
+        const source = globalAudioCtx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(globalAudioCtx.destination);
+        source.start(nextPlayTime);
+        
+        // Schedule next chunk exactly at the end of this one
+        nextPlayTime += buffer.duration;
+    }
+
+    function stopTTS() {
+        nextPlayTime = 0;
+        ttsBuffer = [];
+        isReceivingTTS = false;
+    }
+
+    function downsampleBuffer(buffer, sampleRate, outSampleRate) {
+        if (outSampleRate === sampleRate) return buffer;
+        const ratio = sampleRate / outSampleRate;
+        const result = new Float32Array(Math.round(buffer.length / ratio));
+        for (let i = 0; i < result.length; i++) result[i] = buffer[Math.round(i * ratio)];
+        return result;
+    }
+
+    function floatTo16BitPCM(output) {
+        const buffer = new ArrayBuffer(output.length * 2);
+        const view = new DataView(buffer);
+        for (let i = 0; i < output.length; i++) {
+            const s = Math.max(-1, Math.min(1, output[i]));
+            view.setInt16(i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+        }
+        return buffer;
+    }
+
+    function handleUpdate(data) {
+        const isMaster = document.getElementById('master-mode').checked;
+        
+        // Auto-convert all incoming text to Traditional Chinese
+        if (data.text) {
+            data.text = converter(data.text);
+        }
+
+        // Private by Default Logic
+        if (!isMaster) {
+            if (!mySessionId || (data.session_id && data.session_id !== mySessionId)) {
+                return;
+            }
+        }
+        
+        const now = Date.now();
+        const sessionKey = data.session_id || 'unknown';
+
+        // 1. Tool Event Handling (Create Placeholder)
+        if (data.source === 'tool') {
+            toolUsageTime = now;
+            
+            // A. Show Technical Log (Orange Box)
+            addLog('tool', data.text, data.timestamp, sessionKey);
+            
+            // B. Create Placeholder LLM Bubble
+            try {
+                const rawToolName = data.text.split('\n')[0].trim();
+                const cnName = (typeof TOOL_CN_NAMES !== 'undefined') ? (TOOL_CN_NAMES[rawToolName] || rawToolName) : rawToolName;
+                
+                // Add a dummy LLM message
+                addLog('llm', '...', data.timestamp, sessionKey);
+                
+                // Inject HTML into the newly created message and flag it
+                if (lastMsg && lastMsg.el) {
+                    const contentEl = lastMsg.el.querySelector('.content');
+                    contentEl.innerHTML = `<span style="color:#aaa; display:flex; align-items:center; gap:8px;"><i class="fas fa-circle-notch fa-spin"></i> 正在幫您${escape(cnName)}，請稍後...</span>`;
+                    lastMsg.isPlaceholder = true; 
+                }
+            } catch(e) { console.error(e); }
+            return; 
+        }
+        
+        // 2. LLM Stream Handling (Replace Placeholder)
+        if (data.source === 'llm' && lastMsg && lastMsg.source === 'llm' && lastMsg.sessionId === sessionKey && (now - lastMsg.time < 5000)) {
+            const contentEl = lastMsg.el.querySelector('.content');
+            
+            if (lastMsg.isPlaceholder) {
+                // First chunk arrived: Replace placeholder
+                contentEl.innerHTML = escape(data.text); 
+                lastMsg.isPlaceholder = false;
+                // Add Tool Enhanced styling if not already present
+                if (!lastMsg.el.classList.contains('llm-tool-enhanced')) {
+                     lastMsg.el.classList.add('llm-tool-enhanced');
+                     const icon = lastMsg.el.querySelector('.icon i');
+                     if (icon) icon.className = "fas fa-wand-magic-sparkles";
+                }
+            } else {
+                // Subsequent chunks: Append
+                contentEl.innerHTML += escape(data.text);
+            }
+            
+            lastMsg.time = now;
+            logContainer.scrollTop = logContainer.scrollHeight;
+            return;
+        }
+
+        // 3. Other Events
+        addLog(data.source, data.text, data.timestamp, sessionKey);
+    }
+
+    function addLog(source, text, timeStr, sessionId = null) {
+        // Fallback conversion for direct log calls
+        text = converter(text);
+        
+        const isMaster = document.getElementById('master-mode').checked;
+        if (!timeStr) timeStr = new Date().toLocaleTimeString('en-GB', {hour12:false});
+        
+        const div = document.createElement('div');
+        div.className = `message ${source}`;
+        const isToolEnhanced = (source === 'llm' && (Date.now() - toolUsageTime < 10000));
+        if (isToolEnhanced) div.classList.add('llm-tool-enhanced');
+        
+        let icon = "fa-info-circle";
+        if (source === 'stt' || source === 'text') icon = (source === 'stt') ? "fa-microphone" : "fa-keyboard";
+        else if (source === 'llm') icon = isToolEnhanced ? "fa-wand-magic-sparkles" : "fa-robot";
+        else if (source === 'tool') icon = "fa-screwdriver-wrench";
+        else if (source === 'wake') icon = "fa-bolt";
+
+        // Display Session ID prefix in Master Mode
+        let sessionTag = (isMaster && sessionId) ? `<span style="font-size:0.6rem; opacity:0.5; display:block; margin-bottom:4px;">SID: ${sessionId.substring(0,4)}</span>` : "";
+
+        let inner = `<div class="icon"><i class="fas ${icon}"></i></div><div style="flex:1">
+            ${sessionTag}
+`;
+        if (source === 'stt' || source === 'text') {
+            const label = (source === 'stt') ? 'Voice' : 'Text';
+            const cls = (source === 'stt') ? 'source-voice' : 'source-text';
+            inner += `<span class="input-source-badge ${cls}">${label}</span><div class="content">${escape(text)}</div>`;
+        } else if (source === 'tool') {
+            const parts = text.split('\n');
+            inner += `<span class="tool-label">${escape(parts[0])}</span><div class="content" style="font-family:monospace; background:#000; padding:8px; border-radius:4px">${escape(parts.slice(1).join('\n'))}</div>`;
+        } else if (source === 'wake') {
+            inner += `<span class="wake-badge"><i class="fas fa-wave-square"></i> Wake Word</span><div class="content">偵測到喚醒詞: <strong>${escape(text)}</strong></div>`;
+        } else if (isToolEnhanced) {
+            inner += `<span class="tool-badge"><i class="fas fa-check"></i> Tool Assisted</span><div class="content">${escape(text)}</div>`;
+        } else {
+            inner += `<div class="content">${escape(text)}</div>`;
+        }
+        inner += `</div><span class="time">${timeStr}</span>`;
+        div.innerHTML = inner;
+        logContainer.appendChild(div);
+        lastMsg = { el: div, source, time: Date.now(), sessionId: sessionId };
+        logContainer.scrollTop = logContainer.scrollHeight;
+    }
+
+    function escape(t) { return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+    connect();
+</script>
+</body>
+</html>
